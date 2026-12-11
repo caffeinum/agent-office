@@ -9,7 +9,7 @@ import { ASSET_BYTES_MAX, ASSET_DIM_MAX, ASSETS_MAX, ASSETS_TOTAL_MAX, decodeBas
 import {
   DEFAULT_INVITE, newOfficeKey, normalizeKeyHashes, randomSecret, roleOfKey, sha256hex, keyFromRequest, tripcode, WS_PROTOCOL, type Invite, type KeyHashes, type Role, type ViewerRole,
 } from "./auth";
-import { CORS_HEADERS, errorResponse, HttpError, json, readJson } from "./http";
+import { CORS_HEADERS, errorResponse, HttpError, json, platformErrorResponse, readJson } from "./http";
 import { CHAT_WAIT_DEFAULT_SEC, isMergedTool, MERGED_ROUTES, NAME_MAX, SPOOF_LINE_RE, parseArgs, parseOwnerFrame, ToolError, type MergedTool, type Status, type ToolArgs, type ToolName, ACTIVITY_MAX } from "./tools";
 import { CHANNEL_METHOD, handleMcp } from "./mcp";
 import { grantFromRequest, type OAuthGrant } from "./oauth";
@@ -542,7 +542,7 @@ export class Office extends DurableObject<Env> implements ToolHost {
     if (e instanceof ToolError || e instanceof HttpError) return errorResponse(e.status, e.message, e.extra);
     if (e instanceof OfficeError || e instanceof ThemeError) return errorResponse(400, e.message);
     console.error("office: unexpected error", e);
-    return errorResponse(500, "internal error");
+    return platformErrorResponse(e) ?? errorResponse(500, "internal error");
   }
 
   private async init(req: Request): Promise<Response> {

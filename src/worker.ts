@@ -3,7 +3,7 @@
 import { keyFromRequest, OFFICE_ID_RE, officeOfKey } from "./auth";
 import { handleAdmin, handleCityAdmin, handleCreateOffice } from "./api";
 import { CITY_ID } from "./city/do";
-import { CORS_HEADERS, errorResponse, HttpError, json, withCors } from "./http";
+import { CORS_HEADERS, errorResponse, HttpError, json, platformErrorResponse, withCors } from "./http";
 import { isMcpStreamRequest, openMcpStream } from "./sse-bridge";
 import { bearerOf, handleOAuth, isAccessToken, isOAuthPath, mcpViaOAuth, withChallenge, withoutGrantHeader } from "./oauth";
 
@@ -148,7 +148,7 @@ export default {
     } catch (e) {
       if (e instanceof HttpError) return errorResponse(e.status, e.message, e.extra);
       console.error("worker: unexpected error", e);
-      return errorResponse(500, "internal error");
+      return withCors(platformErrorResponse(e) ?? errorResponse(500, "internal error"));
     }
   },
 } satisfies ExportedHandler<Env>;

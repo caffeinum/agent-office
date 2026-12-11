@@ -32,6 +32,33 @@ export function errorResponse(status: number, error: string, extra: Record<strin
   return json(status, { error, ...extra }, headers);
 }
 
+/** Cloudflare's own refusal once the account is over a Workers Free daily Durable Objects limit (requests,
+ *  duration, rows written): "Exceeded allowed volume of requests in Durable Objects free tier." and kin. Every
+ *  DO on the account refuses until the limits reset at 00:00 UTC (paw #179: a bare 500 "internal error" for
+ *  7 hours, which no client could tell from a bug). */
+const DO_DAILY_LIMIT_RE = /durable objects? free tier|exceeded allowed (?:volume|duration|rows|requests)/i;
+
+/** Seconds until the next 00:00 UTC, when Cloudflare's daily free-tier limits reset (at least 60). */
+export function secondsToUtcMidnight(now: number): number {
+  const d = new Date(now);
+  const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
+  return Math.max(60, Math.ceil((next - now) / 1000));
+}
+
+/** A platform failure a client should wait out rather than report as our bug: 503 + `retryAfter` (and the
+ *  Retry-After header). The daily DO budget → until 00:00 UTC; a DO call Cloudflare marks retryable or
+ *  overloaded → a few seconds. Anything else → null (a real 500). */
+export function platformErrorResponse(e: unknown, now = Date.now()): Response | null {
+  const err = e as { message?: unknown; retryable?: unknown; overloaded?: unknown } | null;
+  const message = typeof err?.message === "string" ? err.message : String(e);
+  if (DO_DAILY_LIMIT_RE.test(message)) {
+    return errorResponse(503, "the office's Cloudflare account is over its Workers Free daily Durable Objects limit; it resets at 00:00 UTC", { retryAfter: secondsToUtcMidnight(now), cause: "do-daily-limit" });
+  }
+  if (err?.overloaded === true) return errorResponse(503, "the office is overloaded right now — retry shortly", { retryAfter: 10, cause: "do-overloaded" });
+  if (err?.retryable === true) return errorResponse(503, "the office hit a transient Cloudflare error — retry shortly", { retryAfter: 5, cause: "do-retryable" });
+  return null;
+}
+
 export function withCors(res: Response): Response {
   if (res.status === 101) return res;
   const out = new Response(res.body, res);
