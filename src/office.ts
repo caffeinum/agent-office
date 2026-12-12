@@ -239,6 +239,12 @@ interface WsAttachment {
   label?: string;
 }
 
+/** Whether a human viewer (owner, join, watch) gets a chat message: the room, and DMs a human sent or received.
+ *  A DM between two agents stays between them; bridges mirror private DMs into the office as such. */
+export function viewerMaySee(m: ChatMsg): boolean {
+  return m.to === null || m.from.startsWith("human:") || m.to.startsWith("human:");
+}
+
 /** What a keyless watcher may see of the office: everything 3D, agents and statuses, but no chat and no speech. */
 export function watchState(st: OfficeState): OfficeState {
   return { ...st, chat: [], agents: st.agents.map(({ says: _says, ...a }) => a) };
@@ -717,7 +723,7 @@ export class Office extends DurableObject<Env> implements ToolHost {
       grid: meta.grid,
       items: [...this.items.values()],
       agents: [...this.agents.values()].map(publicAgent),
-      chat: this.chat,
+      chat: this.chat.filter(viewerMaySee),
       theme: this.theme,
       customKinds: Object.values(this.customKinds),
       assets: [...this.assets.values()],
@@ -838,7 +844,7 @@ export class Office extends DurableObject<Env> implements ToolHost {
     this.chat.push(msg);
     if (this.chat.length > MAX_CHAT) this.chat.splice(0, this.chat.length - MAX_CHAT);
     await this.ctx.storage.put("chat", this.chat);
-    this.broadcast({ type: "chat", msg });
+    if (viewerMaySee(msg)) this.broadcast({ type: "chat", msg });
     for (const [id, wake] of [...this.waiters]) if (msg.from !== id && (msg.to === null || msg.to === id)) wake("message");
     this.pushChat(msg);
     const meta = this.mustMeta();
