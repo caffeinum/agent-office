@@ -20,8 +20,8 @@ describe("platform limits → a retryable 503, never a bare 500", () => {
       const res = platformErrorResponse(new Error(msg), now)!;
       expect(res.status).toBe(503);
       expect(res.headers.get("retry-after")).toBe(String(6 * 3600 + 56 * 60));
-      const body = (await res.json()) as { error: string; retryAfter: number; cause: string };
-      expect(body).toMatchObject({ retryAfter: 6 * 3600 + 56 * 60, cause: "do-daily-limit" });
+      const body = (await res.json()) as { error: string; retryAfter: number; cause: string; platform: string };
+      expect(body).toMatchObject({ retryAfter: 6 * 3600 + 56 * 60, cause: "do-daily-limit", platform: msg });
       expect(body.error).toMatch(/daily Durable Objects limit.*00:00 UTC/);
     }
     const overloaded = Object.assign(new Error("Durable Object is overloaded. Too many requests queued."), { overloaded: true, retryable: true });
@@ -44,6 +44,7 @@ describe("platform limits → a retryable 503, never a bare 500", () => {
     const r = await call(o, "chat_read", {}, { token: a.agentToken });
     expect(r.status).toBe(503);
     expect(r.body.cause).toBe("do-daily-limit");
+    expect(r.body.platform).toBe(QUOTA);
     expect(r.body.retryAfter).toBeGreaterThanOrEqual(60);
     await restore();
     expect((await call(o, "chat_read", {}, { token: a.agentToken })).status).toBe(200);
