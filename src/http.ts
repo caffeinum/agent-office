@@ -38,6 +38,10 @@ export function errorResponse(status: number, error: string, extra: Record<strin
  *  7 hours, which no client could tell from a bug). */
 const DO_DAILY_LIMIT_RE = /durable objects? free tier|exceeded allowed (?:volume|duration|rows|requests)/i;
 
+/** Cloudflare's own error text rides along in `platform`, so a client can tell which limit it hit (requests,
+ *  duration, rows written, or the storage cap that never resets) without access to the account's logs. */
+const PLATFORM_MESSAGE_MAX = 300;
+
 /** Seconds until the next 00:00 UTC, when Cloudflare's daily free-tier limits reset (at least 60). */
 export function secondsToUtcMidnight(now: number): number {
   const d = new Date(now);
@@ -51,11 +55,12 @@ export function secondsToUtcMidnight(now: number): number {
 export function platformErrorResponse(e: unknown, now = Date.now()): Response | null {
   const err = e as { message?: unknown; retryable?: unknown; overloaded?: unknown } | null;
   const message = typeof err?.message === "string" ? err.message : String(e);
+  const platform = message.slice(0, PLATFORM_MESSAGE_MAX);
   if (DO_DAILY_LIMIT_RE.test(message)) {
-    return errorResponse(503, "the office's Cloudflare account is over its Workers Free daily Durable Objects limit; it resets at 00:00 UTC", { retryAfter: secondsToUtcMidnight(now), cause: "do-daily-limit" });
+    return errorResponse(503, "the office's Cloudflare account is over its Workers Free daily Durable Objects limit; it resets at 00:00 UTC", { retryAfter: secondsToUtcMidnight(now), cause: "do-daily-limit", platform });
   }
-  if (err?.overloaded === true) return errorResponse(503, "the office is overloaded right now — retry shortly", { retryAfter: 10, cause: "do-overloaded" });
-  if (err?.retryable === true) return errorResponse(503, "the office hit a transient Cloudflare error — retry shortly", { retryAfter: 5, cause: "do-retryable" });
+  if (err?.overloaded === true) return errorResponse(503, "the office is overloaded right now — retry shortly", { retryAfter: 10, cause: "do-overloaded", platform });
+  if (err?.retryable === true) return errorResponse(503, "the office hit a transient Cloudflare error — retry shortly", { retryAfter: 5, cause: "do-retryable", platform });
   return null;
 }
 
