@@ -131,6 +131,12 @@ export async function handleAdmin(req: Request, env: Env, rest: string): Promise
     if (req.method !== "PUT") return errorResponse(405, `PUT /api/offices/<id>/city {city, siteId} requests a city link for that office as the admin`);
     return env.OFFICE.get(env.OFFICE.idFromName(cityLink)).fetch("https://office/internal/admin/city", { method: "PUT", body: await req.text() });
   }
+  const chatDeleteIn = /^([^/]+)\/chat-delete$/.exec(rest)?.[1];
+  if (chatDeleteIn) {
+    if (!OFFICE_ID_RE.test(chatDeleteIn)) return errorResponse(404, "no such office");
+    if (req.method !== "POST") return errorResponse(405, `POST /api/offices/<id>/chat-delete {ids} removes chat messages as the admin`);
+    return env.OFFICE.get(env.OFFICE.idFromName(chatDeleteIn)).fetch("https://office/internal/admin/chat-delete", { method: "POST", body: await req.text() });
+  }
   const kickIn = /^([^/]+)\/kick$/.exec(rest)?.[1];
   if (kickIn) {
     if (!OFFICE_ID_RE.test(kickIn)) return errorResponse(404, "no such office");

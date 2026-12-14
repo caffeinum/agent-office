@@ -484,6 +484,7 @@ export class Office extends DurableObject<Env> implements ToolHost {
       if (url.pathname === "/internal/admin/info") return json(200, this.adminInfo());
       if (url.pathname === "/internal/admin/city") return json(200, await this.requestCityLink(((await readJson(req)) ?? {}) as Record<string, unknown>, "admin"));
       if (url.pathname === "/internal/preview") return json(200, this.linkPreview(url.searchParams.get("i"), url.origin));
+      if (url.pathname === "/internal/admin/chat-delete") return json(200, await this.deleteChat((((await readJson(req)) ?? {}) as Record<string, unknown>).ids));
       if (url.pathname === "/internal/admin/kick") return json(200, await this.kick((((await readJson(req)) ?? {}) as Record<string, unknown>).id, "human:admin"));
       const asset = /^\/o\/[^/]+\/assets\/([^/]+)$/.exec(url.pathname);
       if (asset) return this.serveAsset(req, asset[1]!);
@@ -524,12 +525,13 @@ export class Office extends DurableObject<Env> implements ToolHost {
         if (req.method === "GET") return json(200, { link: this.cityLink, cityInvites: [...this.cityInvites] });
         return json(200, await this.requestCityLink(((await readJson(req)) ?? {}) as Record<string, unknown>, ip));
       }
-      if (m && (m[1] === "kick" || m[1] === "rotate-keys" || m[1] === "rotate_keys" || m[1] === "designer" || m[1] === "view-keys" || m[1] === "public")) {
+      if (m && (m[1] === "kick" || m[1] === "rotate-keys" || m[1] === "rotate_keys" || m[1] === "designer" || m[1] === "view-keys" || m[1] === "public" || m[1] === "chat-delete")) {
         if (role !== "owner") return errorResponse(403, `${m[1]} needs the ownerKey`);
         if (req.method !== "POST") return errorResponse(405, `POST /api/o/:office/${m[1]}`);
         const body = ((await readJson(req)) ?? {}) as Record<string, unknown>;
         if (m[1] === "kick") return json(200, await this.kick(body.id, "human:owner"));
         if (m[1] === "public") return json(200, await this.setPublicWatch(body.on));
+        if (m[1] === "chat-delete") return json(200, await this.deleteChat(body.ids));
         if (m[1] === "designer") return json(200, await this.setDesigner(body.id));
         if (m[1] === "view-keys") return json(200, await this.manageViewKeys(body, url.origin));
         return json(200, await this.rotateKeys(body.which, new URL(req.url).origin));
@@ -1977,6 +1979,26 @@ export class Office extends DurableObject<Env> implements ToolHost {
       console.error(`office ${this.meta.id}: city presence push failed`, e);
     }
     await this.scheduleAlarm();
+  }
+
+  /** Owner or admin: remove chat messages by id (a leaked secret, a mirrored private DM). Every viewer gets a fresh
+   *  snapshot, which replaces its chat, so the removed lines vanish from open pages and the TV too. */
+  private async deleteChat(ids: unknown): Promise<{ deleted: number }> {
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_CHAT || !ids.every((x) => typeof x === "string")) {
+      throw new ToolError(400, `chat-delete needs {ids: [message id, ...]} (1 to ${MAX_CHAT})`);
+    }
+    const drop = new Set(ids as string[]);
+    const before = this.chat.length;
+    this.chat = this.chat.filter((m) => !drop.has(m.id));
+    const deleted = before - this.chat.length;
+    if (deleted === 0) return { deleted };
+    await this.ctx.storage.put("chat", this.chat);
+    for (const ws of this.ctx.getWebSockets("viewer")) {
+      const { role, label } = ws.deserializeAttachment() as WsAttachment;
+      const state = role === "watch" ? watchState(this.state()) : this.state();
+      sendSocket(ws, JSON.stringify({ type: "snapshot", state, role, ...(label ? { as: label } : {}) } satisfies Frame));
+    }
+    return { deleted };
   }
 
   // ---------- viewers ----------
